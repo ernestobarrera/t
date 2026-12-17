@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Acceso restringido por código nominal: no indexar -->
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="googlebot" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" href="https://ernestobarrera.github.io/assets/images/icon.webp">
+  <title>Atlas POCUS · Presentación</title>
+  <style>
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #0B1220; }
+    body { display: flex; flex-direction: column; height: 100dvh; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+    iframe { display: block; flex: 1; min-height: 0; width: 100%; height: 0; border: none; }
+    #acceso { flex: 1; display: flex; align-items: center; justify-content: center; padding: 2rem; color: #94a3b8; }
+    #acceso[hidden] { display: none; }
+    .caja { max-width: 460px; width: 100%; text-align: center; }
+    .caja h1 { color: #f1f5f9; font-size: 1.4rem; margin: 0 0 .75rem; }
+    .caja p { line-height: 1.6; margin: 0 0 1.25rem; }
+    form { display: flex; gap: .5rem; margin: 0 0 .5rem; }
+    input { flex: 1; min-width: 0; font: inherit; font-size: 1rem; padding: .7rem .85rem; border-radius: .5rem; border: 1px solid #334155; background: #1e293b; color: #f1f5f9; }
+    button { font: inherit; font-size: 1rem; font-weight: 600; padding: .7rem 1.1rem; border: 0; border-radius: .5rem; background: #14b8a6; color: #042f2e; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: progress; }
+    #error { min-height: 1.4em; color: #fca5a5; font-size: .9rem; margin: 0 0 1rem; }
+    .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  </style>
+</head>
+<body>
+  <main id="acceso" hidden>
+    <div class="caja">
+      <h1>Acceso restringido</h1>
+      <p>Esta presentación es de acceso restringido.<br>Entra con el enlace personal que te ha facilitado el autor o escribe aquí tu código.</p>
+      <form id="form" novalidate>
+        <label for="codigo" class="sr">Código de acceso</label>
+        <input id="codigo" type="text" placeholder="Código de acceso" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false">
+        <button id="entrar" type="submit">Entrar</button>
+      </form>
+      <p id="error" role="alert"></p>
+    </div>
+  </main>
+<script>
+/* Acceso por código nominal (?code=…).
+   `CONTRATO:` el repositorio es público. NUNCA escribir un código en claro aquí ni en un
+   mensaje de commit: el historial de git lo conserva. Cada entrada lleva solo la etiqueta
+   del destinatario.
+   A diferencia del acceso del atlas, la dirección de la presentación no está en claro en
+   esta página: va cifrada (AES-GCM) con una clave derivada de cada código (PBKDF2-SHA-256),
+   así que sin un código válido no se puede sacar del código fuente. Quien tiene un código sí
+   puede verla y compartirla: para cortar a todos, «Dejar de publicar» en Google Slides.
+   Para añadir a alguien: generar su código fuera del repositorio y añadir su entrada. */
+(() => {
+  const ENTRADAS = [
+    {s:"yd/ZErs0nqpdVdigL2m67Q==",i:"z36OpPLSzjqB6B31",c:"QQIbDdUzy6G7TIX+4oUUZpOUr29IV+kXyW6+3i0lfYVltFH3kxR3fPWVFBfK9xjuW6e9kGs8ixbP7gGK/sQ+nkfLcq8dIL3g1ZGo7DL7JhfQH/UaqSEcJIJKxesWz0l/TZl+n8wjkv4oos/L2fOCInqp8E4LaUwEs/vvv+t8M5/7Q25HbwguG9AOD2nCRUh6ZNZQcFaWAUx/rCNg3XFjwvkNXaLUQxaMRAslatViXjmpEHbUJBBU716LSg=="}, // autor
+  ];
+  const ITERACIONES = 310000;
+  const CLAVE_LS = "atlas_presentacion_acceso";
+  const normaliza = (c) => String(c || "").replace(/\s+/g, "").toUpperCase();
+  const deB64 = (s) => Uint8Array.from(atob(s), (ch) => ch.charCodeAt(0));
+
+  async function abrir(codigo) {
+    const cod = normaliza(codigo);
+    if (!cod || !window.crypto || !crypto.subtle) return null;
+    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(cod), "PBKDF2", false, ["deriveKey"]);
+    for (const e of ENTRADAS) {
+      try {
+        const clave = await crypto.subtle.deriveKey(
+          { name: "PBKDF2", hash: "SHA-256", salt: deB64(e.s), iterations: ITERACIONES },
+          base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+        const claro = await crypto.subtle.decrypt({ name: "AES-GCM", iv: deB64(e.i) }, clave, deB64(e.c));
+        const url = new TextDecoder().decode(claro);
+        if (url.indexOf("https://docs.google.com/presentation/d/e/") === 0) return url;
+      } catch (_) { /* no es esta entrada */ }
+    }
+    return null;
+  }
+
+  function mostrar(url) {
+    document.getElementById("acceso").hidden = true;
+    const f = document.createElement("iframe");
+    f.src = url;
+    f.title = "Presentación Atlas POCUS";
+    f.setAttribute("allowfullscreen", "true");
+    f.setAttribute("referrerpolicy", "no-referrer");
+    document.body.appendChild(f);
+  }
+
+  async function iniciar() {
+    // El ?code= sale de la barra de direcciones siempre y antes que nada.
+    const params = new URLSearchParams(location.search);
+    const delEnlace = params.get("code");
+    if (params.has("code")) {
+      params.delete("code");
+      const q = params.toString();
+      history.replaceState({}, "", location.pathname + (q ? "?" + q : "") + location.hash);
+    }
+    let guardado = null;
+    try { guardado = localStorage.getItem(CLAVE_LS); } catch (_) {}
+    for (const c of [delEnlace, guardado]) {
+      if (!c) continue;
+      const url = await abrir(c);
+      if (url) {
+        try { localStorage.setItem(CLAVE_LS, normaliza(c)); } catch (_) {}
+        return mostrar(url);
+      }
+      if (c === guardado) { try { localStorage.removeItem(CLAVE_LS); } catch (_) {} }
+    }
+    const caja = document.getElementById("acceso");
+    caja.hidden = false;
+    const form = document.getElementById("form");
+    const campo = document.getElementById("codigo");
+    const boton = document.getElementById("entrar");
+    const error = document.getElementById("error");
+    if (delEnlace) error.textContent = "El código del enlace no es válido.";
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      if (!campo.value.trim()) { error.textContent = "Escribe el código de acceso."; campo.focus(); return; }
+      boton.disabled = true; error.textContent = "";
+      const url = await abrir(campo.value);
+      boton.disabled = false;
+      if (!url) { error.textContent = "Código no válido."; campo.select(); return; }
+      try { localStorage.setItem(CLAVE_LS, normaliza(campo.value)); } catch (_) {}
+      campo.value = "";
+      mostrar(url);
+    });
+  }
+  iniciar();
+})();
+</script>
+</body>
+</html>
